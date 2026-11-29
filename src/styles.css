@@ -90,3 +90,12 @@ button:is(.row,.circle,.icon-button,.recipient-panel,.pill):active:not(:disabled
 .art-search-key .art-main{width:86%;height:90%;top:45%}
 .art-search-public .art-main{width:80%;height:94%;top:43%}
 @media(max-height:690px){.art-search-key.compact,.art-search-public.compact{height:185px}}
+
+.wish-row{padding:0 7px 0 0;gap:0}
+.wish-open{border:0;background:transparent;display:flex;align-items:center;gap:10px;min-width:0;flex:1;text-align:left;padding:12px 11px;border-radius:19px;min-height:65px;color:inherit}
+.wish-open .row-font{gap:5px}.wish-open small{color:#794793}
+.wish-open:active{background:#efc9e64d}
+@media(hover:hover){.wish-open:hover{background:#efc9e64d}}
+.gift-photo{width:100%;max-height:45dvh;object-fit:contain;border-radius:18px;background:#fff5}
+.gift-note{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.5}
+.gift-details .details{margin-bottom:0}.gift-details h1{overflow-wrap:anywhere}

@@ -93,12 +93,14 @@ function Art({kind='cards',color,compact=false}){
   </div>;
 }
 function RoomRow({room,onClick}){return <button className="row" onClick={onClick}><span className="tile-icon">{themes[room.theme]?.[0]||'🎁'}</span><span className="row-font"><b>{room.title}</b><small>{count(room.memberCount)} · {budget(room)}</small></span><span className="row-end"><small className="tag">{phases[room.phase]||'Открыта'}</small>{room.myRole==='OWNER'&&<small>Организатор</small>}</span><Icon name="right" size={15}/></button>;}
-function WishRow({item,children,onClick}) {
-  const link=webUrl(item.url);
+function WishRow({item,children,onClick,onEdit}) {
   return <div className="wish-wrap"><div className="row wish-row">
-    {item.imageUrl?<img className="wish-thumb" src={imageUrl(item.imageUrl)} alt=""/>:<span className="tile-icon">{item.icon||'🎁'}</span>}
-    <div className="row-font"><b>{item.title}</b>{item.body&&<small>{item.body}</small>}{item.sku&&<small>Артикул {item.sku}</small>}{link&&<a href={link} target="_blank" rel="noreferrer">Открыть ссылку ↗</a>}</div>
-    {onClick&&<button className="icon-button" type="button" aria-label={'Редактировать: '+item.title} onClick={onClick}><Icon name="edit" size={17}/></button>}
+    <button type="button" className="wish-open" onClick={onClick} aria-label={'Подробнее: '+item.title}>
+      {item.imageUrl?<img className="wish-thumb" src={imageUrl(item.imageUrl)} alt=""/>:<span className="tile-icon">{item.icon||'🎁'}</span>}
+      <span className="row-font"><b>{item.title}</b><small>Подробнее</small></span>
+      <Icon name="right" size={18}/>
+    </button>
+    {onEdit&&<button className="icon-button" type="button" aria-label={'Редактировать: '+item.title} onClick={onEdit}><Icon name="edit" size={17}/></button>}
   </div>{children}</div>;
 }
 function Timer({date}) {
@@ -260,7 +262,7 @@ function App(){
   const r=data?.room;
   const a=data?.assignment;
   const list=data?.list;
-  const canEdit=page.name==='personal'||Boolean(data?.me?.canEdit&&r?.participates);
+  const canEdit=page.name==='personal'||Boolean((list?.canEdit??data?.me?.canEdit)&&r?.participates);
   const chooseAttach=(choice={})=>act(async()=>{const options=choice.id?(await api.rooms(false)).filter(x=>x.participates&&!x.drawLocked):await api.wishlists();show('attach',{options,...choice});},{reloadData:false});
   const requests=()=>go({name:'requests',id:r.id});
   const profileName=[user?.firstName,user?.lastName].filter(Boolean).join(' ')||'Мой профиль';
@@ -287,7 +289,7 @@ function App(){
         return <><Heading title={r.title+' '+(themes[r.theme]?.[0]||'')} center caption={count(r.memberCount)+' · Бюджет '+budget(r)}/>
           {ended?<div className="glass timer"><span>Обмен завершён</span></div>:<div className="glass timer"><span><Icon name="calendar" size={18}/>{before?'До жеребьёвки':'До вручения'}</span><Timer date={before?r.registrationEndsAt:r.deliveryAt}/></div>}
           {!ended&&<p className="hint">{before?'Жеребьёвка':'Подарить до'} {prettyDate(before?r.registrationEndsAt:r.deliveryAt)}{!before&&r.deliveryPlace?' · '+r.deliveryPlace:''}</p>}
-          {a?.available&&<button className="recipient-panel" onClick={()=>show('reveal',{assignment:a,room:r})}><span className="mini-color" style={{'--card':shade(a.colorCode).hex}}>✦</span><span><b>Вишлист получателя</b><small>{shade(a.colorCode).name} · {phases[r.phase]}</small></span><Icon name="right"/></button>}
+          {a?.available&&<button className="recipient-panel" onClick={()=>openRecipient(r.id)}><span className="mini-color" style={{'--card':shade(a.colorCode).hex}}>✦</span><span><b>Вишлист получателя</b><small>{shade(a.colorCode).name} · {phases[r.phase]}</small></span><Icon name="right"/></button>}
           {before&&<div className="participants"><div className="group-head"><h2>Участники · {r.memberCount}</h2>{r.hasAdminTab&&<button type="button" role="switch" aria-checked={adminMode} onClick={()=>setAdminMode(!adminMode)} className={'switch '+(adminMode?'on':'')}>Админ <i/></button>}</div>
           <div className="deck sealed" aria-label="Участники">{Array.from({length:Math.min(r.memberCount,5)},(_,i)=><span className="mini-color sealed-seat" key={i} aria-hidden="true">?</span>)}<button className="mini-color neutral" onClick={()=>shareRoom(r)} aria-label="Пригласить"><Icon name="plus"/></button></div>
           <p className="hint">Цвета скрыты до жеребьёвки — у каждого участника свой уникальный цвет.</p></div>}
@@ -302,7 +304,7 @@ function App(){
       case 'lists':return <><Heading title="Мои вишлисты"/><div className="stack">{listRows(data?.lists)}<Art kind="gift" compact/><Button tone="pink" icon="plus" onClick={()=>show('listName')}>Новый вишлист</Button></div></>;
       case 'personal':
       case 'wish':return <><Heading title={page.name==='wish'?'Твой вишлист':list.title} caption={page.name==='wish'?r.title:wishesCount(list.items?.length)}/><div className="stack">
-        {list.items?.length?list.items.map(item=><WishRow key={item.id} item={item} onClick={canEdit?()=>show('item',{item,id:page.id,inRoom:page.name==='wish'}):undefined}/>):<Empty>Пока нет желаний. Добавь первое!</Empty>}
+        {list.items?.length?list.items.map(item=><WishRow key={item.id} item={item} onClick={()=>show('itemDetails',{item,...(canEdit?{edit:{id:page.id,inRoom:page.name==='wish'}}:{})})} onEdit={canEdit?()=>show('item',{item,id:page.id,inRoom:page.name==='wish'}):undefined}/>):<Empty>Пока нет желаний. Добавь первое!</Empty>}
         {canEdit&&<Button icon="plus" onClick={()=>show('item',{id:page.id,inRoom:page.name==='wish'})}>Добавить желание</Button>}
         {page.name==='wish'?<>{canEdit&&<Button onClick={()=>chooseAttach({roomId:r.id})}>Добавить из личного вишлиста</Button>}{canEdit&&r.secrecyMode==='OPEN'&&<Button tone="dark" onClick={()=>act(async()=>show('note',{id:r.id,form:await api.form(r.id)}),{reloadData:false})}>Заметка и данные дарителю</Button>}{!canEdit&&r.participates&&!r.archived&&<Button onClick={requests}>Запросить изменения</Button>}<Button tone="pink" onClick={()=>roomPage(r.id)}>Готово</Button></>:<>
         <Button icon="link" onClick={()=>show('share',{list})}>Поделиться списком</Button><Button icon="gift" onClick={()=>chooseAttach({id:list.id})}>Добавить в комнату</Button><Button icon="edit" onClick={()=>show('listName',{list})}>Переименовать</Button><Button tone="quiet" onClick={()=>confirm('Удалить вишлист?','Желания из этого личного списка будут удалены.','Удалить',async()=>{await api.deleteList(list.id);go({name:'lists'});})}>Удалить список</Button></>}
@@ -314,7 +316,7 @@ function App(){
         return <><div className="recipient-heading"><Heading title={'Вишлист · '+color.name} caption={r.title}/><span className="mini-color" style={{'--card':color.hex}}>✦</span></div>
           <div className="glass details"><b>{budget(a)}</b><span>Подарить до {prettyDate(a.deliveryAt)}</span>{a.deliveryPlace&&<span>{a.deliveryPlace}</span>}</div>
           {open&&(a.note||a.wbPickup||a.contactLink)&&<div className="glass details"><b>От получателя</b>{a.note&&<span>{a.note}</span>}{a.wbPickup&&<span>Пункт выдачи WB · {a.wbPickup}</span>}{webUrl(a.contactLink)&&<a href={webUrl(a.contactLink)} target="_blank" rel="noreferrer">Открыть контакт ↗</a>}</div>}
-          <div className="stack">{a.wishlist?.length?a.wishlist.map(item=><WishRow key={item.id} item={item}>{item.claimedByOther?<span className="claimed">Это желание уже выбрали</span>:item.claimable&&<Button tone={item.claimedByMe?'selected':'light'} icon={item.claimedByMe?'check':'gift'} disabled={busy} onClick={()=>act(()=>api.claim(r.id,item.id,!item.claimedByMe))}>{item.claimedByMe?'Подарю · снять отметку':'Подарю'}</Button>}</WishRow>):<Empty>Получатель пока ничего не добавил.</Empty>}
+          <div className="stack">{a.wishlist?.length?a.wishlist.map(item=><WishRow key={item.id} item={item} onClick={()=>show('itemDetails',{item})}>{item.claimedByOther?<span className="claimed">Это желание уже выбрали</span>:item.claimable&&<Button tone={item.claimedByMe?'selected':'light'} icon={item.claimedByMe?'check':'gift'} disabled={busy} onClick={()=>act(()=>api.claim(r.id,item.id,!item.claimedByMe))}>{item.claimedByMe?'Подарю · снять отметку':'Подарю'}</Button>}</WishRow>):<Empty>Получатель пока ничего не добавил.</Empty>}
           {demoMode&&<Button tone="dark" icon="chat" onClick={()=>go({name:'chat',id:r.id})}>Задать вопрос получателю</Button>}
           <Button arrow onClick={()=>roomPage(r.id)}>В комнату</Button></div></>;
       }
@@ -325,7 +327,7 @@ function App(){
       case 'profile':return <><div className="profile"><div className="avatar">{telegram?.initDataUnsafe?.user?.photo_url?<img src={telegram.initDataUnsafe.user.photo_url} alt=""/>:<span>✦</span>}</div><Heading title={profileName} center caption={user?.username?'@'+user.username:undefined}/></div><div className="stack"><Button icon="gift" arrow onClick={()=>go({name:'lists'})}>Мои вишлисты</Button><Button arrow onClick={()=>go({name:'help'})}>Как работает ТАЙНО</Button><Button arrow onClick={()=>go({name:'legal'})}>О сервисе</Button></div></>;
       case 'help':return <><Heading title="Как работает ТАЙНО"/><Art compact/><div className="stack">{['Создай комнату или войди по коду.','Добавь желания в вишлист комнаты.','После жеребьёвки открой цвет и вишлист получателя.','Отметь подарок и вручи его к дате обмена.'].map((x,i)=><p className="glass rule" key={x}><b>{i+1}</b>{x}</p>)}</div></>;
       case 'legal':return <><Heading title="О сервисе" caption="ТАЙНО помогает друзьям обмениваться подарками."/><div className="glass details"><b>Приватность</b><span>В режиме «Тайно» даритель видит цвет и желания получателя. В режиме «Нетайно» доступны сведения, которыми получатель поделился для вручения.</span></div><a className="button light" href={botUrl}>Открыть бота в Telegram ↗</a></>;
-      case 'shared':return <><Heading title={list.title} caption="Вишлист · ТАЙНО"/><div className="stack">{list.items?.length?list.items.map(item=><WishRow key={item.id} item={item}/>):<Empty>В списке пока нет желаний.</Empty>}</div><Art kind="gift" compact/><a className="button light" href={botUrl}>Открыть ТАЙНО в Telegram ↗</a></>;
+      case 'shared':return <><Heading title={list.title} caption="Вишлист · ТАЙНО"/><div className="stack">{list.items?.length?list.items.map(item=><WishRow key={item.id} item={item} onClick={()=>show('itemDetails',{item})}/>):<Empty>В списке пока нет желаний.</Empty>}</div><Art kind="gift" compact/><a className="button light" href={botUrl}>Открыть ТАЙНО в Telegram ↗</a></>;
       default:return null;
     }
   }
@@ -365,6 +367,16 @@ function App(){
         const color=shade(d.assignment.colorCode);
         return <><Art kind="reveal" color={color}/><Heading center title={'Твой получатель — '+color.name} caption="Посмотри вишлист и подготовь подарок."/><div className="stack"><Button tone="dark" arrow onClick={()=>openRecipient(d.room.id)}>Смотреть вишлист</Button><Button arrow onClick={()=>roomPage(d.room.id)}>В комнату</Button></div></>;
       }
+      case 'itemDetails':return <div className="stack gift-details">
+        <Heading title={d.item.title}/>
+        {d.item.imageUrl&&<img className="gift-photo" src={imageUrl(d.item.imageUrl)} alt={d.item.title}/>}
+        {d.item.body&&<div className="glass details"><b>Заметка к подарку</b><p className="gift-note">{d.item.body}</p></div>}
+        {d.item.sku&&<div className="glass details"><b>Артикул</b><span>{d.item.sku}</span></div>}
+        {webUrl(d.item.url)&&<a className="button dark" href={webUrl(d.item.url)} target="_blank" rel="noreferrer">Открыть ссылку на подарок ↗</a>}
+        {!d.item.body&&!d.item.sku&&!d.item.url&&!d.item.imageUrl&&<Empty>Дополнительные сведения пока не добавлены.</Empty>}
+        {d.edit&&<Button tone="pink" icon="edit" onClick={()=>show('item',{item:d.item,...d.edit})}>Редактировать</Button>}
+        <Button onClick={close}>Закрыть</Button>
+      </div>;
       case 'item':return <ItemForm {...d} busy={busy} onClose={close} onSave={(values,file)=>act(async()=>{if(file){const scaled=await scaleImage(file);const uploaded=await api.upload(d.id,d.inRoom,scaled);values.imageId=uploaded.id;values.type=values.url?'LINK':values.sku?'SKU':'IMAGE';}await api.saveItem(d.id,d.inRoom,d.item?.id,values,d.memberId);close();notify('Желание сохранено');})} onDelete={()=>confirm('Удалить желание?',d.item.title,'Удалить',async()=>{await api.removeItem(d.id,d.inRoom,d.item.id,d.memberId);notify('Желание удалено');})}/>;
       case 'listName':return <form className="stack" onSubmit={submit(async v=>{const title=v.get('title').trim();if(!title)throw new Error('Введи название.');const next=d.list?await api.renameList(d.list.id,{title}):await api.createList({title});close();if(!d.list)openList(next.id);notify(d.list?'Название сохранено':'Вишлист создан');})}><Heading title={d.list?'Переименовать вишлист':'Новый вишлист'}/><Field label="Название" name="title" defaultValue={d.list?.title} placeholder="Например, хочу себе" required maxLength={80}/><Button type="submit" tone="pink" pending={busy} pendingLabel={d.list?"Сохраняем…":"Создаём вишлист…"}>{d.list?'Сохранить':'Создать вишлист'}</Button><Button onClick={close}>Назад</Button></form>;
       case 'note':return <form className="stack" onSubmit={submit(async v=>{const payload=Object.fromEntries(v);if(payload.telegramLink?.trim().startsWith('@'))payload.telegramLink='https://t.me/'+payload.telegramLink.trim().slice(1);await api.saveForm(d.id,payload);close();notify('Данные сохранены');})}><Heading title="Данные для дарителя" caption="Даритель увидит их над вишлистом после жеребьёвки."/><Field label="Заметка"><textarea name="note" defaultValue={d.form.note} placeholder="Размер, пожелания…" maxLength={500}/></Field><Field label="Пункт выдачи WB" name="wbPickup" defaultValue={d.form.wbPickup} placeholder="Город и адрес"/><Field label="Ссылка на Telegram" name="telegramLink" defaultValue={d.form.telegramLink} placeholder="@username или https://t.me/…"/><Button tone="pink" type="submit" pending={busy} pendingLabel="Сохраняем…">Сохранить</Button><Button onClick={close}>Назад</Button></form>;
@@ -374,7 +386,7 @@ function App(){
       case 'request':return <form className="stack" onSubmit={submit(async v=>{await api.askChange(d.id,Object.fromEntries(v));close();notify('Запрос отправлен');})}><Heading title="Запросить изменения"/><Field label="Причина" name="reason" required/><Field label="Что хочешь изменить?"><textarea name="requestedChanges" required/></Field><Field label="Название нового желания" name="addTitle"/><Field label="Ссылка на покупку" name="addUrl" type="url"/><Button tone="pink" type="submit" pending={busy} pendingLabel="Отправляем…">Отправить запрос</Button><Button onClick={close}>Назад</Button></form>;
       case 'person':return <div className="stack"><Heading title="Карточка участника" caption={d.person.username?'@'+d.person.username:undefined}/><p className="tag">{shade(d.person.colorCode).name}</p>
         <form className="stack" onSubmit={submit(async v=>{await api.saveForm(d.room.id,Object.fromEntries(v),d.person.memberId);close();notify('Карточка сохранена');})}><Field label="Имя в комнате" name="displayName" defaultValue={d.form.displayName||d.person.displayName} required/>{d.room.secrecyMode==='OPEN'&&<><Field label="Заметка" name="note" defaultValue={d.form.note}/><Field label="Пункт выдачи WB" name="wbPickup" defaultValue={d.form.wbPickup}/></>}<Button tone="pink" type="submit" pending={busy} pendingLabel="Сохраняем…">Сохранить</Button></form>
-        <h2>Вишлист участника</h2>{d.list.items?.map(item=><WishRow key={item.id} item={item} onClick={()=>show('item',{item,id:d.room.id,inRoom:true,memberId:d.person.memberId})}/>)}<Button icon="plus" onClick={()=>show('item',{id:d.room.id,inRoom:true,memberId:d.person.memberId})}>Добавить желание</Button>
+        <h2>Вишлист участника</h2>{d.list.items?.map(item=><WishRow key={item.id} item={item} onClick={()=>show('itemDetails',{item,edit:{id:d.room.id,inRoom:true,memberId:d.person.memberId}})} onEdit={()=>show('item',{item,id:d.room.id,inRoom:true,memberId:d.person.memberId})}/>)}<Button icon="plus" onClick={()=>show('item',{id:d.room.id,inRoom:true,memberId:d.person.memberId})}>Добавить желание</Button>
         {!d.room.drawLocked&&d.person.role!=='OWNER'&&<Button tone="quiet" onClick={()=>confirm('Удалить участника?',d.person.displayName,'Удалить',async()=>{await api.kick(d.room.id,d.person.memberId);notify('Участник удалён');})}>Удалить из комнаты</Button>}<Button onClick={close}>Назад</Button></div>;
       default:return null;
     }
@@ -470,6 +482,6 @@ function ItemForm({item,busy,onClose,onSave,onDelete}){
     if(!title||(!url&&values.get('url').trim()))return;
     onSave({type:url?'LINK':sku?'SKU':item?.imageId?'IMAGE':'TEXT',title,body:values.get('body').trim()||null,url:url||null,sku:sku||null,imageId:item?.imageId||null,sortOrder:item?.sortOrder??0},file);
   };
-  return <form className="stack" onSubmit={submit}><button type="button" className="circle modal-close" aria-label="Закрыть" onClick={onClose}><Icon name="close" size={19}/></button><Heading title={item?'Изменить желание':'Новое желание'}/><Field label="Название" name="title" placeholder="Например, любимая книга" required maxLength={100} defaultValue={item?.title}/><Field label="Ссылка на покупку" name="url" placeholder="https://" type="url" defaultValue={item?.url}/><Field label="Артикул" name="sku" defaultValue={item?.sku}/><Field label="Детали" name="body" maxLength={300} defaultValue={item?.body}/><label className="button light file-select"><Icon name="plus" size={20}/><span>{file?'Заменить фото':'Прикрепить фото'}</span><input type="file" accept="image/*" onChange={e=>setFile(e.target.files[0]||null)}/></label>{(preview||item?.imageUrl)&&<img className="item-preview" src={preview||imageUrl(item.imageUrl)} alt="Фото желания"/>}<Button tone="pink" type="submit" pending={busy} pendingLabel="Сохраняем…">Сохранить</Button><Button onClick={onClose}>Отмена</Button>{item&&<Button tone="quiet" onClick={onDelete}>Удалить желание</Button>}</form>;
+  return <form className="stack" onSubmit={submit}><button type="button" className="circle modal-close" aria-label="Закрыть" onClick={onClose}><Icon name="close" size={19}/></button><Heading title={item?'Изменить желание':'Новое желание'}/><Field label="Название" name="title" placeholder="Например, любимая книга" required maxLength={100} defaultValue={item?.title}/><Field label="Ссылка на покупку" name="url" placeholder="https://" type="url" defaultValue={item?.url}/><Field label="Артикул" name="sku" defaultValue={item?.sku}/><Field label="Заметка к подарку"><textarea name="body" maxLength={300} defaultValue={item?.body} placeholder="Цвет, размер, пожелания…"/></Field><label className="button light file-select"><Icon name="plus" size={20}/><span>{file?'Заменить фото':'Прикрепить фото'}</span><input type="file" accept="image/*" onChange={e=>setFile(e.target.files[0]||null)}/></label>{(preview||item?.imageUrl)&&<img className="item-preview" src={preview||imageUrl(item.imageUrl)} alt="Фото желания"/>}<Button tone="pink" type="submit" pending={busy} pendingLabel="Сохраняем…">Сохранить</Button><Button onClick={onClose}>Отмена</Button>{item&&<Button tone="quiet" onClick={onDelete}>Удалить желание</Button>}</form>;
 }
 createRoot(document.getElementById('root')).render(<App/>);
