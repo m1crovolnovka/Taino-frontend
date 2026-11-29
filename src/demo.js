@@ -66,7 +66,7 @@ export const demo = {
   attach:(id,roomId)=>copy(list(id).items,roomId),
   copy:(id,fromRoomId)=>copy(items(fromRoomId,true),id),
   shared:key=>view(db.lists.find(x=>x.shareToken===key)||fail('Ссылка недоступна.')),
-  saveItem:(id,inRoom,itemId,data,member)=>{const rows=items(id,inRoom,member);const x={...data,id:itemId||uid(),imageUrl:db.images[data.imageId]};const index=rows.findIndex(row=>row.id===itemId);if(index<0)rows.push(x);else rows[index]={...rows[index],...x};save();return x;},
+  saveItem:(id,inRoom,itemId,data,member)=>{const rows=items(id,inRoom,member);const x={...data,id:itemId||uid(),imageUrl:db.images[data.imageId] || rows.find(row=>row.id===itemId)?.imageUrl};const index=rows.findIndex(row=>row.id===itemId);if(index<0)rows.push(x);else rows[index]={...rows[index],...x};save();return x;},
   removeItem:(id,inRoom,itemId,member)=>{const rows=items(id,inRoom,member);const index=rows.findIndex(x=>x.id===itemId);if(index>=0)rows.splice(index,1);save();},
   upload:async (_id,_room,file)=>{const key=uid();const url=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(file);});db.images[key]=url;return {id:key,url};},
   chat:id=>db.chats[id]||[],
