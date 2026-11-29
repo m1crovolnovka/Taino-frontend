@@ -1,0 +1,437 @@
+import React, {useEffect, useRef, useState} from 'react';
+import {createRoot} from 'react-dom/client';
+import '@fontsource-variable/inter';
+import '@fontsource-variable/unbounded';
+import {live, telegram, botUrl, imageUrl, webUrl} from './api';
+import {demo} from './demo';
+import './styles.css';
+
+const params = new URLSearchParams(location.search);
+const demoMode = params.get('demo') === '1' || import.meta.env.VITE_DEMO_MODE === 'true';
+const api = demoMode ? demo : live;
+const themes = {newyear:['❄️','Новый год'],autumn:['🍂','Осень'],birthday:['🎂','День рождения'],casual:['🎁','Без повода']};
+const phases = {REGISTRATION:'До жеребьёвки',DRAW_DONE:'Жеребьёвка прошла',DELIVERY:'Дарим подарки',FINISHED:'Обмен завершён'};
+const roles = {ADMIN_PARTICIPATES:'Организатор в жеребьёвке',ADMIN_NOT_PARTICIPATES:'Только организатор',ADMIN_AS_USER:'В жеребьёвке без админ-панели'};
+const shade = code => {
+  const c = (code || '').toLowerCase();
+  const choices = [['mint|green|sage','Мятный','#73dcc0'],['pink|rose|berry|sugar','Розовый','#f47dba'],['yellow|gold|lemon','Солнечный','#edc969'],['blue|sky|ice','Небесный','#81b7f0'],['orange|peach','Персиковый','#edab91'],['lilac|lavender|purple|violet','Лавандовый','#b58af4']];
+  const option = choices.find(([re])=>new RegExp(re).test(c));
+  return option ? {name:option[1],hex:option[2]} : {name:code || 'Секретный цвет',hex:/^#[0-9a-f]{6}$/i.test(c)?c:'#b58af4'};
+};
+const plural = (n, one, few, many) => n+' '+((n%100>=11&&n%100<=14)?many:n%10===1?one:[2,3,4].includes(n%10)?few:many);
+const count = n => plural(n??0,'участник','участника','участников');
+const wishesCount = n => plural(n??0,'желание','желания','желаний');
+const prettyDate = d => d ? new Intl.DateTimeFormat('ru',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'}).format(new Date(d)) : 'Дата уточняется';
+const budget = r => r?.budgetMax == null ? 'Без бюджета' : (r.budgetMin!=null&&r.budgetMax!==r.budgetMin?r.budgetMin+'–':'')+r.budgetMax+' '+(r.currency||'BYN');
+const urlFor = page => {
+  const section = {home:'/',find:'/find',profile:'/cabinet',rooms:'/rooms',lists:'/cabinet/wishlists',room:'/room',settings:'/admin',people:'/colors',requests:'/room/requests',wish:'/room/wishlist',recipient:'/room/recipient',chat:'/room/chat',help:'/rules',legal:'/legal/about',personal:'/cabinet/wishlists/'+encodeURIComponent(page.id),shared:'/shared/'+encodeURIComponent(page.id)}[page.name] || '/';
+  const query = new URLSearchParams();
+  if(demoMode && import.meta.env.VITE_DEMO_MODE !== 'true')query.set('demo','1');
+  if(page.id!=null && !['personal','shared'].includes(page.name))query.set('roomId',page.id);
+  return (location.protocol==='file:'?'#':'')+section+(query.size?'?'+query:'');
+};
+const readPage = () => {
+  const p = (location.protocol==='file:'?(location.hash.slice(1).split('?')[0]||'/'):location.pathname).replace(/\/$/,'') || '/';
+  const id = new URLSearchParams(location.protocol==='file:'?location.hash.split('?')[1]:location.search).get('roomId');
+  if(p.startsWith('/shared/'))return {name:'shared',id:decodeURIComponent(p.split('/').at(-1))};
+  if(/^\/cabinet\/wishlists\/[^/]+$/.test(p))return {name:'personal',id:decodeURIComponent(p.split('/').at(-1))};
+  const names = {'/':'home','/enter':'find','/find':'find','/rooms':'rooms','/room':'room','/admin':'settings','/colors':'people','/room/requests':'requests','/room/wishlist':'wish','/room/recipient':'recipient','/room/chat':'chat','/cabinet':'profile','/cabinet/wishlists':'lists','/rules':'help','/legal/about':'legal'};
+  const name=names[p]||'home';
+  return id?{name,id}:{name};
+};
+const initialPage=readPage();
+const asset = name => window.__TAINO_ASSETS__?.[name] || '/assets/'+name;
+const paths = {
+ home:'M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z', search:'M21 21l-4-4M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z',
+ user:'M20 21a8 8 0 0 0-16 0M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z', plus:'M12 4v16M4 12h16', left:'m12 5-7 7 7 7M5 12h15', right:'m12 5 7 7-7 7M4 12h15', chevron:'m6 9 6 6 6-6', close:'m6 6 12 12M6 18 18 6', check:'m5 12 4 4L19 6', copy:'M8 8h12v13H8zM16 8V3H3v13h5', gift:'M3 8h18v5H3zM5 13h14v8H5zM12 8v13M12 8c-7 0-7-6-4-6 2 0 4 4 4 6 0-2 2-6 4-6 3 0 3 6-4 6Z', calendar:'M5 5h14v16H5zM5 10h14M8 3v4m8-4v4m-8 7h2m3 0h2', edit:'m3 21 5-1L21 7l-4-4L4 16zM14 6l4 4', chat:'M20 16a2 2 0 0 1-2 2H8l-5 3V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2Z', link:'m9 15 6-6m-8 5-2 2a3 3 0 0 0 4 4l4-4m-2-8 4-4a3 3 0 0 1 4 4l-2 2',
+};
+function Icon({name,filled=false,size=22}) {return <svg width={size} height={size} viewBox="0 0 24 24" fill={filled?'currentColor':'none'} stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]}/></svg>;}
+function Button({children,tone='light',icon,arrow=false,className='',pending=false,pendingLabel='Выполняем…',disabled=false,...props}) {
+  return <button type="button" className={'button '+tone+' '+className} disabled={disabled||pending} aria-busy={pending||undefined} {...props}>
+    {pending?<span className="button-spinner" aria-hidden="true"/>:icon&&<Icon name={icon} size={19}/>}
+    <span>{pending?pendingLabel:children}</span>
+    {arrow&&!pending&&<span className="arrow"><Icon name="right" size={20}/></span>}
+  </button>;
+}
+function Field({label,children,...props}){return <label className="field"><span>{label}</span>{children||<input {...props}/>}</label>;}
+function Heading({title,caption,center=false}){return <header className={'heading '+(center?'tc':'')}><h1>{title}</h1>{caption&&<p>{caption}</p>}</header>;}
+function Empty({children}){return <p className="empty">{children}</p>;}
+function Art({kind='cards',color,compact=false}){
+  return <div className={'art art-'+kind+(compact?' compact':'')} aria-hidden="true">
+    <img className="spark left-spark" src={asset('spark.png')} alt="" />
+    <img className="spark right-spark" src={asset('spark.png')} alt="" />
+    {kind==='reveal'?<><img className="card-fan" src={asset('cards.png')} alt=""/>{['Мятный','Лавандовый'].includes(color?.name)?<img className="color-asset" src={asset(color.name==='Мятный'?'mint.png':'lavender.png')} alt=""/>:<span className="color-card" style={{'--card':color?.hex}}>✦</span>}</>:<img className="art-main" src={asset(kind+'.png')} alt="" />}
+    {['cards','reveal','draw','rabbit','envelope','gift','search-key','search-public'].includes(kind)&&<img className="cloud-bed" src={asset('clouds.png')} alt=""/>}
+  </div>;
+}
+function RoomRow({room,onClick}){return <button className="row" onClick={onClick}><span className="tile-icon">{themes[room.theme]?.[0]||'🎁'}</span><span className="row-font"><b>{room.title}</b><small>{count(room.memberCount)} · {budget(room)}</small></span><span className="row-end"><small className="tag">{phases[room.phase]||'Открыта'}</small>{room.myRole==='OWNER'&&<small>Организатор</small>}</span><Icon name="right" size={15}/></button>;}
+function WishRow({item,children,onClick}) {
+  const link=webUrl(item.url);
+  return <div className="wish-wrap"><div className="row wish-row">
+    {item.imageUrl?<img className="wish-thumb" src={imageUrl(item.imageUrl)} alt=""/>:<span className="tile-icon">{item.icon||'🎁'}</span>}
+    <div className="row-font"><b>{item.title}</b>{item.body&&<small>{item.body}</small>}{item.sku&&<small>Артикул {item.sku}</small>}{link&&<a href={link} target="_blank" rel="noreferrer">Открыть ссылку ↗</a>}</div>
+    {onClick&&<button className="icon-button" type="button" aria-label={'Редактировать: '+item.title} onClick={onClick}><Icon name="edit" size={17}/></button>}
+  </div>{children}</div>;
+}
+function Timer({date}) {
+  const [now,setNow]=useState(Date.now());
+  useEffect(()=>{const id=setInterval(()=>setNow(Date.now()),1000);return ()=>clearInterval(id);},[]);
+  if(!date)return <span>Дата уточняется</span>;
+  const left=Math.max(0,Math.floor((new Date(date).getTime()-now)/1000));
+  const parts=[Math.floor(left/3600)%24,Math.floor(left/60)%60,left%60].map(x=>String(x).padStart(2,'0'));
+  return <strong>{left>=86400?Math.floor(left/86400)+' д · ':''}{parts.join(':')}</strong>;
+}
+
+function App(){
+  const [page,setPage]=useState(initialPage),[dialog,setDialog]=useState(null),[user,setUser]=useState(null),[boot,setBoot]=useState(true),[authError,setAuthError]=useState('');
+  const [data,setData]=useState(null),[error,setError]=useState(''),[rev,setRev]=useState(0),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[wipe,setWipe]=useState(null);
+  const [archived,setArchived]=useState(false),[tab,setTab]=useState('code'),[q,setQ]=useState(''),[expand,setExpand]=useState({rooms:true,lists:false}),[adminMode,setAdminMode]=useState(false);
+  const lock=useRef(false),toastId=useRef(), modalRef=useRef(null), nextCloudPage=useRef(null);
+  const notify = text => {setNotice(text);clearTimeout(toastId.current);toastId.current=setTimeout(()=>setNotice(''),2900);};
+  const reload=()=>setRev(v=>v+1);
+  const act=async (work,{reloadData=true}={})=>{
+    if(lock.current)return;lock.current=true;setBusy(true);
+    try{await work();if(reloadData)reload();}
+    catch(e){notify(e.message||'Что-то пошло не так.');}
+    finally{lock.current=false;setBusy(false);}
+  };
+  const finishWelcome=()=>localStorage.setItem('taino-onboarded','1');
+  const dismiss=()=>{if(dialog?.type==='onboard')finishWelcome();setDialog(null);};
+  const go=(next,{cloud=false,replace=false}={})=>{
+    if(nextCloudPage.current)return;
+    const apply=()=>{setDialog(null);setAdminMode(false);setData(null);setError('');setPage(next);history[replace?'replaceState':'pushState']({taino:true},'',urlFor(next));document.querySelector('.screen')?.scrollTo(0,0);};
+    if(!cloud || matchMedia('(prefers-reduced-motion: reduce)').matches){apply();return;}
+    nextCloudPage.current=apply;
+    setWipe({phase:'cover',direction:cloud==='down'?'down':'up'});
+  };
+  const advanceCloud=event=>{
+    if(event.target!==event.currentTarget)return;
+    if(wipe?.phase==='cover' && nextCloudPage.current){
+      const apply=nextCloudPage.current;
+      apply();
+      setWipe({...wipe,phase:'reveal'});
+    }else if(wipe?.phase==='reveal'){
+      nextCloudPage.current=null;
+      setWipe(null);
+    }
+  };
+  const back=()=>{
+    if(nextCloudPage.current)return;
+    if(dialog){if(dialog.type!=='drawing'&&!busy)dismiss();return;}
+    if(history.state?.taino && page.name!=='home'){history.back();return;}
+    go({name:'home'},{replace:true});
+  };
+  useEffect(()=>{
+    const onPop=()=>{nextCloudPage.current=null;setWipe(null);setDialog(null);setError('');setData(null);setAdminMode(false);setPage(readPage());};
+    addEventListener('popstate',onPop);return()=>removeEventListener('popstate',onPop);
+  },[]);
+  useEffect(()=>{
+    const b=telegram?.BackButton;
+    if(b){if(dialog||page.name!=='home')b.show();else b.hide();b.onClick(back);}
+    function escape(e){if(e.key==='Escape'&&dialog&&dialog.type!=='drawing'&&!busy)back();
+      const container=modalRef.current;
+      if(e.key==='Tab'&&dialog&&container){
+        const focusables=[...container.querySelectorAll('button:not([disabled]),a[href],input:not([disabled]),textarea:not([disabled])')].filter(el=>el.offsetParent!==null);
+        const first=focusables[0],last=focusables.at(-1);
+        if(!first){e.preventDefault();return;}
+        if(e.shiftKey&&(document.activeElement===first||document.activeElement===container)){e.preventDefault();last.focus();}
+        else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}
+      }}
+    addEventListener('keydown',escape);
+    return()=>{b?.offClick(back);removeEventListener('keydown',escape);};
+  },[dialog,page,busy]);
+  useEffect(()=>{
+    if(!dialog)return;
+    const prev=document.activeElement;
+    modalRef.current?.focus();
+    return()=>{if(prev?.isConnected)prev.focus();};
+  },[dialog?.type]);
+  useEffect(()=>{
+    async function start(){
+      telegram?.ready();telegram?.expand();
+      const param=telegram?.initDataUnsafe?.start_param || params.get('tgWebAppStartParam') || '';
+      if(!demoMode && initialPage.name!=='shared' && !param.startsWith('wish_') && !telegram?.initData){setBoot(false);return;}
+      try{
+        if(param.startsWith('wish_'))go({name:'shared',id:param.slice(5)},{replace:true});
+        if(demoMode || telegram?.initData){
+          setUser(await api.login(telegram?.initData));
+          let visitorKey=localStorage.getItem('taino-visitor');
+          if(!visitorKey){visitorKey=crypto.randomUUID();localStorage.setItem('taino-visitor',visitorKey);}
+          const code=param.match(/^(?:trk_|t_)(.+)/)?.[1];
+          Promise.resolve(api.track({visitorKey,code,startParam:param,referrer:document.referrer})).catch(()=>{});
+          if(param.startsWith('room_')){const result=await api.join({code:param.slice(5).toUpperCase()});go({name:'room',id:result.room.id},{replace:true});}
+          else if(location.pathname==='/rooms/new')setDialog({type:'wizard'});
+          else if(initialPage.name==='home'&&!param.startsWith('wish_')&&(!localStorage.getItem('taino-onboarded')||(demoMode&&params.get('welcome')==='1')))setDialog({type:'onboard'});
+        }
+      }catch(e){setAuthError(e.message);}
+      finally{setBoot(false);}
+    }
+    start();
+  },[]);
+  useEffect(()=>{
+    if(boot || (!user && page.name!=='shared'))return;
+    let current=true;
+    const id=page.id;
+    async function fetchPage(){
+      switch(page.name){
+        case 'home': return {rooms:await api.rooms(false),lists:await api.wishlists()};
+        case 'rooms': return {rooms:await api.rooms(archived)};
+        case 'find': return {rooms:tab==='public'?await api.publicRooms(q):[]};
+        case 'lists': return {lists:await api.wishlists()};
+        case 'personal': return {list:await api.wishlist(id,false)};
+        case 'shared': return {list:await api.shared(id)};
+        case 'room': {const detail=await api.room(id);const [assignment,participants]=await Promise.all([detail.room.participates?api.assignment(id):null,detail.room.hasAdminTab&&detail.room.canTune?api.people(id):null]);return {...detail,assignment,people:participants?.participants};}
+        case 'settings': return await api.room(id);
+        case 'wish': {const detail=await api.room(id);return {...detail,list:await api.wishlist(id,true)};}
+        case 'recipient': return {assignment:await api.assignment(id),...(await api.room(id))};
+        case 'people': {const detail=await api.room(id);return {...detail,people:detail.room.hasAdminTab?(await api.people(id)).participants:[]};}
+        case 'requests': {const detail=await api.room(id);const requests=await api.requests(id,detail.room.hasAdminTab);return {...detail,requests:Array.isArray(requests)?requests:requests?.requests||[]};}
+        case 'chat': return demoMode?{thread:await demo.chat(id)}:{};
+        default:return {};
+      }
+    }
+    fetchPage().then(v=>{if(current){setData(v);setError('');}}).catch(e=>{if(current)setError(e.message);});
+    return()=>{current=false;};
+  },[page,rev,user,boot,archived,tab,q]);
+  useEffect(()=>{
+    const cloudArt=new Image();
+    cloudArt.src=asset('cloud-transition.png');
+  },[]);
+  useEffect(()=>{
+    if(boot||!user||page.name!=='home'||dialog||location.pathname==='/rooms/new')return;
+    if(!localStorage.getItem('taino-onboarded'))setDialog({type:'onboard'});
+  },[boot,user,page.name,dialog]);
+  const show=(type,extra={})=>setDialog({type,...extra});
+  const confirm=(title,caption,label,run)=>show('confirm',{title,caption,label,run});
+  const copyText=async (value,message)=>{if(!value)throw new Error('Ссылка недоступна.');try{await navigator.clipboard.writeText(value);notify(message);}catch{show('copyValue',{value});}};
+  const roomPage=id=>go({name:'room',id},{cloud:['home','rooms'].includes(page.name)?'up':false});
+  const openProfile=()=>go({name:'profile'});
+  const shareRoom=r=>show('invite',{room:r});
+  const openUserWish=id=>go({name:'wish',id});
+  const openList=id=>go({name:'personal',id});
+  const openRecipient=id=>go({name:'recipient',id},{cloud:'down'});
+  const join=(payload,name)=>act(async()=>{const response=await api.join(payload);if(name?.trim()&&response.me?.canEdit){try{await api.saveForm(response.room.id,{displayName:name.trim()});}catch{notify('Ты в комнате. Имя пока не сохранилось.');}}go({name:'room',id:response.room.id},{cloud:true});},{reloadData:false});
+  const pendingDraw=(r,redraw)=>confirm(redraw?'Провести жеребьёвку заново?':'Начать жеребьёвку?',redraw?'Участники получат новые пары.':'Сразу после этого участники увидят цвет и вишлист своего получателя.',redraw?'Переразыграть':'Провести жеребьёвку',async()=>{
+    await api.draw(r.id,redraw);
+    show('drawing');
+    await new Promise(resolve=>setTimeout(resolve,matchMedia('(prefers-reduced-motion: reduce)').matches?50:1400));
+    const value=r.participates?await api.assignment(r.id):null;
+    if(value?.available)show('reveal',{assignment:value,room:r});else{setDialog(null);notify('Жеребьёвка прошла');}
+  });
+  const listRows=(rows=[])=>rows.length?rows.map(list=><button key={list.id} className="row" onClick={()=>openList(list.id)}><span className="tile-icon">🎁</span><span className="row-font"><b>{list.title}</b><small>{wishesCount(list.itemCount)}</small></span><Icon name="right" size={18}/></button>):<Empty>Здесь ещё нет вишлистов.</Empty>;
+  const roomRows=(rows=[])=>rows.length?([...rows].sort((a,b)=>Number(b.phase==='DRAW_DONE')-Number(a.phase==='DRAW_DONE')).map(r=><RoomRow key={r.id} room={r} onClick={()=>roomPage(r.id)}/>)):<Empty>Здесь пока нет комнат.</Empty>;
+  const r=data?.room;
+  const a=data?.assignment;
+  const list=data?.list;
+  const canEdit=page.name==='personal'||Boolean(data?.me?.canEdit&&r?.participates);
+  const chooseAttach=(choice={})=>act(async()=>{const options=choice.id?(await api.rooms(false)).filter(x=>x.participates&&!x.drawLocked):await api.wishlists();show('attach',{options,...choice});},{reloadData:false});
+  const requests=()=>go({name:'requests',id:r.id});
+  const profileName=[user?.firstName,user?.lastName].filter(Boolean).join(' ')||'Мой профиль';
+  function screen(){
+    if(boot)return <div className="splash"><span>✦</span><p>Открываем ТАЙНО…</p></div>;
+    if(!user&&page.name!=='shared')return <><Heading title="У каждого чуда есть свой цвет" caption={authError||'Открой ТАЙНО в Telegram, чтобы начать обмен подарками.'}/><Art/><a className="button dark" href={botUrl}>Открыть в Telegram <Icon name="right"/></a></>;
+    if(error)return <><Heading title="Не удалось открыть экран" caption={error}/><Button tone="dark" onClick={reload}>Попробовать ещё раз</Button></>;
+    if(!data&&!['home','find','rooms','lists','profile','help','legal'].includes(page.name))return <div className="splash"><span>✦</span><p>Загрузка…</p></div>;
+    switch(page.name){
+      case 'home':return <>
+        <div className="hero"><h1>У каждого чуда есть<br/> свой цвет <img src={asset('accent.png')} alt=""/></h1><Art/></div>
+        <div className="stack"><Button tone="dark" arrow onClick={()=>show('wizard')}>Создать комнату</Button><Button arrow onClick={()=>go({name:'find'})}>Присоединиться</Button></div>
+        {[['rooms','Мои комнаты'],['lists','Мои вишлисты']].map(([name,title])=><section className="home-section" key={name}><div className="group-head"><button className="group-toggle" onClick={()=>setExpand({...expand,[name]:!expand[name]})} aria-expanded={expand[name]}>{title}<span className={expand[name]?'turn':''}><Icon name="chevron" size={18}/></span></button><button className="text-action" onClick={()=>go({name})}>Все <Icon name="right" size={15}/></button></div>
+          {expand[name]&&<div className="stack accordion">{!data?<Empty>Загрузка…</Empty>:name==='rooms'?roomRows(data.rooms.slice(0,2)):listRows(data.lists.slice(0,2))}</div>}</section>)}
+      </>;
+      case 'rooms':return <><Heading title="Мои комнаты"/><Tabs value={archived?'archive':'active'} onChange={v=>setArchived(v==='archive')} options={{active:'Активные',archive:'Завершённые'}}/><div className="stack">{roomRows(data?.rooms)}</div></>;
+      case 'find':return <><Heading title="Найти комнату"/><Tabs value={tab} onChange={setTab} options={{code:'По коду',public:'Публичные'}}/>
+        {tab==='code'?<form className="stack" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);join({code:f.get('code').trim().toUpperCase()},f.get('name'));}}><Field label="Код комнаты" name="code" placeholder="Например, 8F3KD2" required autoCapitalize="characters" maxLength={32}/><Field label="Как тебя называть?" name="name" placeholder="Можно оставить пустым" maxLength={50}/><Button type="submit" tone="dark" arrow pending={busy} pendingLabel="Входим…">Войти</Button>{demoMode&&<small className="hint">Для пробы можно ввести код OFFICE</small>}</form>:<div className="stack"><Field label="Поиск по названию" value={q} onChange={e=>setQ(e.target.value)} placeholder="Найти комнату"/>{data?.rooms?.length?data.rooms.map(x=><RoomRow key={x.id} room={x} onClick={()=>show('join',{room:x})}/>):<Empty>Комнаты не найдены.</Empty>}</div>}
+        <Art key={tab} kind={tab==='public'?'search-public':'search-key'} compact/>
+      </>;
+      case 'room':{
+        const before=r.phase==='REGISTRATION', ended=r.phase==='FINISHED'||r.archived;
+        const participants=data.people?.filter(x=>x.participates).length??r.memberCount;
+        return <><Heading title={r.title+' '+(themes[r.theme]?.[0]||'')} center caption={count(r.memberCount)+' · Бюджет '+budget(r)}/>
+          {ended?<div className="glass timer"><span>Обмен завершён</span></div>:<div className="glass timer"><span><Icon name="calendar" size={18}/>{before?'До жеребьёвки':'До вручения'}</span><Timer date={before?r.registrationEndsAt:r.deliveryAt}/></div>}
+          {!ended&&<p className="hint">{before?'Жеребьёвка':'Подарить до'} {prettyDate(before?r.registrationEndsAt:r.deliveryAt)}{!before&&r.deliveryPlace?' · '+r.deliveryPlace:''}</p>}
+          {a?.available&&<button className="recipient-panel" onClick={()=>show('reveal',{assignment:a,room:r})}><span className="mini-color" style={{'--card':shade(a.colorCode).hex}}>✦</span><span><b>Вишлист получателя</b><small>{shade(a.colorCode).name} · {phases[r.phase]}</small></span><Icon name="right"/></button>}
+          {before&&<div className="participants"><div className="group-head"><h2>Участники · {r.memberCount}</h2>{r.hasAdminTab&&<button type="button" role="switch" aria-checked={adminMode} onClick={()=>setAdminMode(!adminMode)} className={'switch '+(adminMode?'on':'')}>Админ <i/></button>}</div>
+          <div className="deck">{Array.from({length:Math.min(r.memberCount,5)},(_,i)=><span className="mini-color" key={i} style={{'--card':['#b68ff2','#f792be','#f6d37e','#9cc9f7','#82deca'][i]}}>✦</span>)}<button className="mini-color neutral" onClick={()=>shareRoom(r)} aria-label="Пригласить"><Icon name="plus"/></button></div></div>}
+          {!before&&r.hasAdminTab&&<div className="group-head"><h2>Панель комнаты</h2><button type="button" role="switch" aria-checked={adminMode} onClick={()=>setAdminMode(!adminMode)} className={'switch '+(adminMode?'on':'')}>Админ <i/></button></div>}
+          <div className="stack">{r.participates&&<Button icon="gift" arrow onClick={()=>openUserWish(r.id)}>Мой вишлист</Button>}
+          {before&&<Button icon="link" onClick={()=>shareRoom(r)}>Пригласить друзей</Button>}
+          {adminMode&&r.hasAdminTab&&<><Button icon="user" arrow onClick={()=>go({name:'people',id:r.id})}>Участники комнаты</Button><Button onClick={requests}>Запросы на изменения</Button></>}
+          {r.canTune&&<Button icon="edit" arrow onClick={()=>go({name:'settings',id:r.id})}>Настройки комнаты</Button>}
+          {r.canTune&&!ended&&<><Button tone="dark" disabled={participants<3||busy} onClick={()=>pendingDraw(r,!before)}>{before?'Провести жеребьёвку':'Переразыграть'}</Button>{participants<3&&<p className="hint">Для жеребьёвки нужно минимум 3 участника.</p>}</>}
+          {before&&r.myRole!=='OWNER'&&<Button tone="quiet" onClick={()=>confirm('Покинуть комнату?','Твой вишлист больше не будет участвовать в обмене.','Покинуть комнату',async()=>{await api.leave(r.id);go({name:'home'});})}>Покинуть комнату</Button>}</div></>;
+      }
+      case 'lists':return <><Heading title="Мои вишлисты"/><div className="stack">{listRows(data?.lists)}<Art kind="gift" compact/><Button tone="pink" icon="plus" onClick={()=>show('listName')}>Новый вишлист</Button></div></>;
+      case 'personal':
+      case 'wish':return <><Heading title={page.name==='wish'?'Твой вишлист':list.title} caption={page.name==='wish'?r.title:wishesCount(list.items?.length)}/><div className="stack">
+        {list.items?.length?list.items.map(item=><WishRow key={item.id} item={item} onClick={canEdit?()=>show('item',{item,id:page.id,inRoom:page.name==='wish'}):undefined}/>):<Empty>Пока нет желаний. Добавь первое!</Empty>}
+        {canEdit&&<Button icon="plus" onClick={()=>show('item',{id:page.id,inRoom:page.name==='wish'})}>Добавить желание</Button>}
+        {page.name==='wish'?<>{canEdit&&<Button onClick={()=>chooseAttach({roomId:r.id})}>Добавить из личного вишлиста</Button>}{canEdit&&r.secrecyMode==='OPEN'&&<Button tone="dark" onClick={()=>act(async()=>show('note',{id:r.id,form:await api.form(r.id)}),{reloadData:false})}>Заметка и данные дарителю</Button>}{!canEdit&&r.participates&&!r.archived&&<Button onClick={requests}>Запросить изменения</Button>}<Button tone="pink" onClick={()=>roomPage(r.id)}>Готово</Button></>:<>
+        <Button icon="link" onClick={()=>show('share',{list})}>Поделиться списком</Button><Button icon="gift" onClick={()=>chooseAttach({id:list.id})}>Добавить в комнату</Button><Button icon="edit" onClick={()=>show('listName',{list})}>Переименовать</Button><Button tone="quiet" onClick={()=>confirm('Удалить вишлист?','Желания из этого личного списка будут удалены.','Удалить',async()=>{await api.deleteList(list.id);go({name:'lists'});})}>Удалить список</Button></>}
+        </div></>;
+      case 'recipient':{
+        if(!a?.available)return <><Heading title="Вишлист получателя"/><Empty>Он откроется после жеребьёвки.</Empty></>;
+        const color=shade(a.colorCode);
+        const open=a.secrecyMode==='OPEN';
+        return <><div className="recipient-heading"><Heading title={'Вишлист · '+color.name} caption={r.title}/><span className="mini-color" style={{'--card':color.hex}}>✦</span></div>
+          <div className="glass details"><b>{budget(a)}</b><span>Подарить до {prettyDate(a.deliveryAt)}</span>{a.deliveryPlace&&<span>{a.deliveryPlace}</span>}</div>
+          {open&&(a.note||a.wbPickup||a.contactLink)&&<div className="glass details"><b>От получателя</b>{a.note&&<span>{a.note}</span>}{a.wbPickup&&<span>Пункт выдачи WB · {a.wbPickup}</span>}{webUrl(a.contactLink)&&<a href={webUrl(a.contactLink)} target="_blank" rel="noreferrer">Открыть контакт ↗</a>}</div>}
+          <div className="stack">{a.wishlist?.length?a.wishlist.map(item=><WishRow key={item.id} item={item}>{item.claimedByOther?<span className="claimed">Это желание уже выбрали</span>:item.claimable&&<Button tone={item.claimedByMe?'selected':'light'} icon={item.claimedByMe?'check':'gift'} disabled={busy} onClick={()=>act(()=>api.claim(r.id,item.id,!item.claimedByMe))}>{item.claimedByMe?'Подарю · снять отметку':'Подарю'}</Button>}</WishRow>):<Empty>Получатель пока ничего не добавил.</Empty>}
+          {demoMode&&<Button tone="dark" icon="chat" onClick={()=>go({name:'chat',id:r.id})}>Задать вопрос получателю</Button>}
+          <Button arrow onClick={()=>roomPage(r.id)}>В комнату</Button></div></>;
+      }
+      case 'chat':return !demoMode?<Empty>Этот чат доступен только в демо.</Empty>:<><Heading title="Анонимный чат" caption="Вопрос получателю о подарке"/><div className="chat-box glass">{data.thread?.length?data.thread.map(entry=><div className="chat-line" key={entry.id}>{entry.message}</div>):<Empty>Задай вопрос о пожеланиях или уточни детали подарка.</Empty>}</div><form className="stack" onSubmit={e=>{e.preventDefault();const form=e.currentTarget;const message=new FormData(form).get('message').trim();if(message)act(async()=>{await demo.sendChat(page.id,message);form.reset();notify('Сообщение добавлено в демо');});}}><Field label="Сообщение" name="message" placeholder="Например, какой оттенок тебе нравится?" required maxLength={500}/><Button type="submit" tone="pink" pending={busy} pendingLabel="Отправляем…">Отправить</Button></form><p className="hint">Демо чата. Сообщения остаются в этом браузере.</p></>;
+      case 'settings':return <><Heading title="Настройки комнаты" caption={r.title}/>{r.canTune?<div className="stack"><Button tone="dark" icon="edit" onClick={()=>show('wizard',{room:r})}>Изменить настройки</Button><Button onClick={()=>shareRoom(r)}>Код и ссылка приглашения</Button>{r.hasAdminTab&&<Button onClick={()=>go({name:'people',id:r.id})}>Участники комнаты</Button>}<Button tone="quiet" onClick={()=>confirm('Удалить комнату?','Участники потеряют доступ к обмену.','Удалить комнату',async()=>{await api.deleteRoom(r.id);go({name:'home'});})}>Удалить комнату</Button></div>:<Empty>Настройки доступны организатору.</Empty>}</>;
+      case 'people':return <><Heading title="Участники комнаты" caption={r.title}/><div className="stack">{data.people?.map(person=><div key={person.memberId} className="row"><span className="mini-color small" style={{'--card':shade(person.colorCode).hex}}>✦</span><span className="row-font"><b>{person.displayName||person.firstName||'Участник'}</b>{person.username&&<small>@{person.username}</small>}</span><button className="pill" onClick={()=>act(async()=>{const [form,list]=await Promise.all([api.form(r.id,person.memberId),api.wishlist(r.id,true,person.memberId)]);show('person',{person,form,list,room:r});},{reloadData:false})}>Изменить</button></div>)}<Button icon="plus" onClick={()=>shareRoom(r)}>Пригласить участника</Button></div></>;
+      case 'requests':return <><Heading title="Запросы на изменения" caption={r.title}/><div className="stack">{data.requests.length?data.requests.map(entry=><div className="glass details" key={entry.id}><b>{entry.displayName||'Запрос'}</b><span>{entry.reason}</span><span>{entry.requestedChanges||entry.addTitle}</span><small>{{PENDING:'На рассмотрении',APPROVED:'Принят',REJECTED:'Отклонён'}[entry.status]||entry.status}</small>{r.hasAdminTab&&entry.status==='PENDING'&&<><Button tone="pink" disabled={busy} onClick={()=>act(()=>api.decide(r.id,entry.id,{approve:true,editWindowHours:24}))}>Принять · 24 ч</Button><Button disabled={busy} onClick={()=>act(()=>api.decide(r.id,entry.id,{approve:false,editWindowHours:0}))}>Отклонить</Button></>}</div>):<Empty>Запросов пока нет.</Empty>}{r.participates&&<Button tone="dark" onClick={()=>show('request',{id:r.id})}>Новый запрос</Button>}</div></>;
+      case 'profile':return <><div className="profile"><div className="avatar">{telegram?.initDataUnsafe?.user?.photo_url?<img src={telegram.initDataUnsafe.user.photo_url} alt=""/>:<span>✦</span>}</div><Heading title={profileName} center caption={user?.username?'@'+user.username:undefined}/></div><div className="stack"><Button icon="gift" arrow onClick={()=>go({name:'lists'})}>Мои вишлисты</Button><Button arrow onClick={()=>go({name:'help'})}>Как работает ТАЙНО</Button><Button arrow onClick={()=>go({name:'legal'})}>О сервисе</Button></div></>;
+      case 'help':return <><Heading title="Как работает ТАЙНО"/><Art compact/><div className="stack">{['Создай комнату или войди по коду.','Добавь желания в вишлист комнаты.','После жеребьёвки открой цвет и вишлист получателя.','Отметь подарок и вручи его к дате обмена.'].map((x,i)=><p className="glass rule" key={x}><b>{i+1}</b>{x}</p>)}</div></>;
+      case 'legal':return <><Heading title="О сервисе" caption="ТАЙНО помогает друзьям обмениваться подарками."/><div className="glass details"><b>Приватность</b><span>В режиме «Тайно» даритель видит цвет и желания получателя. В режиме «Нетайно» доступны сведения, которыми получатель поделился для вручения.</span></div><a className="button light" href={botUrl}>Открыть бота в Telegram ↗</a></>;
+      case 'shared':return <><Heading title={list.title} caption="Вишлист · ТАЙНО"/><div className="stack">{list.items?.length?list.items.map(item=><WishRow key={item.id} item={item}/>):<Empty>В списке пока нет желаний.</Empty>}</div><Art kind="gift" compact/><a className="button light" href={botUrl}>Открыть ТАЙНО в Telegram ↗</a></>;
+      default:return null;
+    }
+  }
+  function modal(){
+    const d=dialog;
+    const formValue=e=>new FormData(e.currentTarget);
+    const submit=(handler)=>e=>{e.preventDefault();const values=formValue(e);act(()=>handler(values));};
+    const close=dismiss;
+    switch(d.type){
+      case 'wizard':return <Wizard room={d.room} busy={busy} onClose={close} onSave={values=>act(async()=>{const out=d.room?await api.updateRoom(d.room.id,values):await api.createRoom(values);if(d.room){close();notify('Настройки сохранены');}else show('created',{room:out.room});})}/>;
+      case 'onboard':return <div className="welcome">
+        <header className="welcome-top">
+          <span className="logo"><img src={asset('taino-logo.svg')} alt="ТАЙНО" width="188" height="58"/></span>
+        </header>
+        <img className="welcome-hero" src={asset('welcome.png')} alt=""/>
+        <div className="welcome-copy">
+          <h1 id="welcome-title">Обмен подарками<br/>без спойлеров</h1>
+          <img className="welcome-accent" src={asset('accent.png')} alt=""/>
+          <p>Создавай комнату, собирай вишлисты и узнай своего получателя в день жеребьёвки.</p>
+        </div>
+        <div className="welcome-feature glass">
+          <img src={asset('welcome-cards.png')} alt=""/>
+          <div><b>Цвет вместо имени</b><p>Участники видят друг друга по цветным картам.</p></div>
+        </div>
+        <div className="stack welcome-actions">
+          <Button tone="dark" arrow onClick={()=>{finishWelcome();show('wizard');}}>Создать комнату</Button>
+          <Button arrow onClick={()=>{finishWelcome();go({name:'find'},{cloud:'down'});}}>Присоединиться</Button>
+        </div>
+        <img className="welcome-clouds" src={asset('clouds.png')} alt=""/>
+      </div>;
+      case 'created':
+      case 'invite':return <><Heading title={d.type==='created'?'Комната создана!':'Пригласи друзей'} caption={d.room.title} center/><div className="glass invite-code"><strong>{d.room.code}</strong><button className="icon-button" aria-label={d.room.inviteLink?"Скопировать ссылку приглашения":"Скопировать код"} onClick={()=>act(()=>copyText(d.room.inviteLink||d.room.code,d.room.inviteLink?"Ссылка скопирована":"Код скопирован"),{reloadData:false})}><Icon name="copy"/></button></div><Art kind="rabbit" compact/><div className="stack">{d.type==='created'?<><Button tone="pink" arrow onClick={()=>go({name:'room',id:d.room.id},{cloud:true})}>В комнату</Button>{d.room.participates&&<Button onClick={()=>openUserWish(d.room.id)}>Заполнить вишлист</Button>}</>:<Button onClick={close}>Готово</Button>}</div></>;
+      case 'join':return <form className="stack" onSubmit={e=>{e.preventDefault();join({roomId:d.room.id},formValue(e).get('name'));}}><Heading title={d.room.title} caption={count(d.room.memberCount)+' · '+budget(d.room)}/><Field label="Как тебя называть?" name="name" placeholder="Можно оставить пустым" maxLength={50}/><Button tone="pink" type="submit" pending={busy} pendingLabel="Входим…">Войти в комнату</Button><Button onClick={close}>Назад</Button></form>;
+      case 'confirm':return <div className="stack"><Heading title={d.title} caption={d.caption}/><Button tone="pink" pending={busy} onClick={()=>act(async()=>{await d.run();setDialog(current=>current===d?null:current);})}>{d.label}</Button><Button disabled={busy} onClick={close}>Отмена</Button></div>;
+      case 'drawing':return <><Heading center title="Жеребьёвка началась!" caption="Шляпа перемешивает цвета…"/><Art kind="draw"/><div className="draw-progress"><span/></div></>;
+      case 'reveal':{
+        const color=shade(d.assignment.colorCode);
+        return <><Art kind="reveal" color={color}/><Heading center title={'Твой получатель — '+color.name} caption="Посмотри вишлист и подготовь подарок."/><div className="stack"><Button tone="dark" arrow onClick={()=>openRecipient(d.room.id)}>Смотреть вишлист</Button><Button arrow onClick={()=>roomPage(d.room.id)}>В комнату</Button></div></>;
+      }
+      case 'item':return <ItemForm {...d} busy={busy} onClose={close} onSave={(values,file)=>act(async()=>{if(file){const scaled=await scaleImage(file);const uploaded=await api.upload(d.id,d.inRoom,scaled);values.imageId=uploaded.id;values.type=values.url?'LINK':values.sku?'SKU':'IMAGE';}await api.saveItem(d.id,d.inRoom,d.item?.id,values,d.memberId);close();notify('Желание сохранено');})} onDelete={()=>confirm('Удалить желание?',d.item.title,'Удалить',async()=>{await api.removeItem(d.id,d.inRoom,d.item.id,d.memberId);notify('Желание удалено');})}/>;
+      case 'listName':return <form className="stack" onSubmit={submit(async v=>{const title=v.get('title').trim();if(!title)throw new Error('Введи название.');const next=d.list?await api.renameList(d.list.id,{title}):await api.createList({title});close();if(!d.list)openList(next.id);notify(d.list?'Название сохранено':'Вишлист создан');})}><Heading title={d.list?'Переименовать вишлист':'Новый вишлист'}/><Field label="Название" name="title" defaultValue={d.list?.title} placeholder="Например, хочу себе" required maxLength={80}/><Button type="submit" tone="pink" pending={busy} pendingLabel={d.list?"Сохраняем…":"Создаём вишлист…"}>{d.list?'Сохранить':'Создать вишлист'}</Button><Button onClick={close}>Назад</Button></form>;
+      case 'note':return <form className="stack" onSubmit={submit(async v=>{const payload=Object.fromEntries(v);if(payload.telegramLink?.trim().startsWith('@'))payload.telegramLink='https://t.me/'+payload.telegramLink.trim().slice(1);await api.saveForm(d.id,payload);close();notify('Данные сохранены');})}><Heading title="Данные для дарителя" caption="Даритель увидит их над вишлистом после жеребьёвки."/><Field label="Заметка"><textarea name="note" defaultValue={d.form.note} placeholder="Размер, пожелания…" maxLength={500}/></Field><Field label="Пункт выдачи WB" name="wbPickup" defaultValue={d.form.wbPickup} placeholder="Город и адрес"/><Field label="Ссылка на Telegram" name="telegramLink" defaultValue={d.form.telegramLink} placeholder="@username или https://t.me/…"/><Button tone="pink" type="submit" pending={busy} pendingLabel="Сохраняем…">Сохранить</Button><Button onClick={close}>Назад</Button></form>;
+      case 'attach':return <Picker options={d.options} title={d.id?'Выбери комнату':'Выбери личный вишлист'} busy={busy} onClose={close} onAccept={choice=>act(async()=>{const res=await api.attach(d.id||choice,d.roomId||choice);close();notify('Добавлено: '+res.copied+(res.skipped?' · уже в списке: '+res.skipped:''));})}/>;
+      case 'copyValue':return <><Heading title="Скопируй вручную"/><Field label="Текст" value={d.value} readOnly onFocus={e=>e.target.select()}/><Button onClick={close}>Готово</Button></>;
+      case 'share':return <><Heading title="Поделиться вишлистом" caption={d.list.title}/><div className="stack">{d.list.webShareUrl&&<Button onClick={()=>act(()=>copyText(d.list.webShareUrl,'Ссылка скопирована'),{reloadData:false})}>Скопировать веб-ссылку</Button>}{d.list.telegramShareUrl&&<Button onClick={()=>act(()=>copyText(d.list.telegramShareUrl,'Ссылка Telegram скопирована'),{reloadData:false})}>Скопировать ссылку Telegram</Button>}{demoMode&&<Button tone="dark" onClick={()=>go({name:'shared',id:d.list.shareToken})}>Посмотреть как гость</Button>}<Button onClick={close}>Готово</Button></div></>;
+      case 'request':return <form className="stack" onSubmit={submit(async v=>{await api.askChange(d.id,Object.fromEntries(v));close();notify('Запрос отправлен');})}><Heading title="Запросить изменения"/><Field label="Причина" name="reason" required/><Field label="Что хочешь изменить?"><textarea name="requestedChanges" required/></Field><Field label="Название нового желания" name="addTitle"/><Field label="Ссылка на покупку" name="addUrl" type="url"/><Button tone="pink" type="submit" pending={busy} pendingLabel="Отправляем…">Отправить запрос</Button><Button onClick={close}>Назад</Button></form>;
+      case 'person':return <div className="stack"><Heading title="Карточка участника" caption={d.person.username?'@'+d.person.username:undefined}/><p className="tag">{shade(d.person.colorCode).name}</p>
+        <form className="stack" onSubmit={submit(async v=>{await api.saveForm(d.room.id,Object.fromEntries(v),d.person.memberId);close();notify('Карточка сохранена');})}><Field label="Имя в комнате" name="displayName" defaultValue={d.form.displayName||d.person.displayName} required/>{d.room.secrecyMode==='OPEN'&&<><Field label="Заметка" name="note" defaultValue={d.form.note}/><Field label="Пункт выдачи WB" name="wbPickup" defaultValue={d.form.wbPickup}/></>}<Button tone="pink" type="submit" pending={busy} pendingLabel="Сохраняем…">Сохранить</Button></form>
+        <h2>Вишлист участника</h2>{d.list.items?.map(item=><WishRow key={item.id} item={item} onClick={()=>show('item',{item,id:d.room.id,inRoom:true,memberId:d.person.memberId})}/>)}<Button icon="plus" onClick={()=>show('item',{id:d.room.id,inRoom:true,memberId:d.person.memberId})}>Добавить желание</Button>
+        {!d.room.drawLocked&&d.person.role!=='OWNER'&&<Button tone="quiet" onClick={()=>confirm('Удалить участника?',d.person.displayName,'Удалить',async()=>{await api.kick(d.room.id,d.person.memberId);notify('Участник удалён');})}>Удалить из комнаты</Button>}<Button onClick={close}>Назад</Button></div>;
+      default:return null;
+    }
+  }
+  const sheet=['attach'].includes(dialog?.type);
+  const blocking=dialog?.type==='drawing';
+  const nav=!!user&&page.name!=='shared';
+  return <div className="shell">
+    <div className="app-pane" inert={dialog||wipe?true:undefined}>
+      <header className="top"><div>{user&&page.name!=='home'&&page.name!=='shared'&&<button className="circle" onClick={back} aria-label="Назад"><Icon name="left"/></button>}</div>
+        <button className="logo" onClick={()=>user&&go({name:'home'})} aria-label="ТАЙНО · главная"><img src={asset('taino-logo.svg')} alt="" width="188" height="58"/></button>
+        <div>{user&&page.name!=='shared'&&<button className="circle" onClick={openProfile} aria-label="Профиль"><Icon name="user"/></button>}</div>
+      </header>
+      <main className={'screen '+(nav?'with-bar':'')} key={page.name+':'+(page.id||'')}>{screen()}</main>
+      {nav&&<nav className="navbar" aria-label="Основная навигация">
+        <button className={page.name==='home'||page.name==='rooms'?'current':''} onClick={()=>go({name:'home'})}><span><Icon name="home" filled={page.name==='home'||page.name==='rooms'}/></span>Главная</button>
+        <button className="new-tab" onClick={()=>show('wizard')}><span><Icon name="plus" size={26}/></span>Создать</button>
+        <button className={page.name==='find'?'current':''} onClick={()=>go({name:'find'})}><span><Icon name="search"/></span>Найти</button>
+      </nav>}
+    </div>
+    {dialog&&<div className={'veil '+(sheet?'bottom':'')} onMouseDown={e=>{if(e.target===e.currentTarget&&!blocking&&!busy&&!wipe)dismiss();}}><section className={'modal '+(sheet?'sheet':dialog.type==='onboard'?'welcome-modal':'')} ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={dialog.type==='onboard'?undefined:"Настройки и действия"} aria-labelledby={dialog.type==='onboard'?"welcome-title":undefined} key={dialog.type}>{sheet&&<span className="handle"/>}{modal()}</section></div>}
+    {wipe&&<div className="cloud-wipe" aria-hidden="true">
+      <div className={'cloud-sheet '+wipe.phase+' '+wipe.direction} onAnimationEnd={advanceCloud}>
+        <svg className="transition-wave wave-top" viewBox="0 0 440 65" preserveAspectRatio="none" aria-hidden="true"><path d="M0 38 C60 5 95 68 165 31 S250 6 310 30 S390 57 440 26 V65 H0 Z"/></svg>
+        <svg className="transition-wave wave-bottom" viewBox="0 0 440 65" preserveAspectRatio="none" aria-hidden="true"><path d="M0 38 C60 5 95 68 165 31 S250 6 310 30 S390 57 440 26 V65 H0 Z"/></svg>
+      </div>
+    </div>}
+    {notice&&<div className="toast" role="status">{notice}</div>}
+  </div>;
+}
+
+const localInput = value => {
+  const dt=new Date(value||Date.now());
+  return new Date(dt.getTime()-dt.getTimezoneOffset()*60000).toISOString().slice(0,16);
+};
+function Tabs({options,value,onChange}){return <div className="tabs" role="group">{Object.entries(options).map(([k,v])=><button key={k} type="button" className={k===value?'active':''} aria-pressed={k===value} onClick={()=>onChange(k)}>{v}</button>)}</div>;}
+function Pick({value,onChange,options,grid=false,icon=false}) {
+  return <div className={'choices '+(grid?'grid':'')} role="group">{Object.entries(options).map(([k,v])=><button key={k} className={value===k?'picked':''} type="button" aria-pressed={value===k} onClick={()=>onChange(k)}>{icon&&<span className="choice-icon">{v[0]}</span>}<b>{Array.isArray(v)?v[icon?1:0]:v}</b>{Array.isArray(v)&&!icon&&v[1]&&<small>{v[1]}</small>}{k===value&&<span className="tick"><Icon name="check" size={15}/></span>}</button>)}</div>;
+}
+function Wizard({room,busy,onClose,onSave}) {
+  const [step,setStep]=useState(0),[error,setError]=useState('');
+  const [v,setV]=useState(()=>({title:room?.title||'',theme:room?.theme||'newyear',visibility:room?.visibility||'PRIVATE',secrecyMode:room?.secrecyMode||'SECRET',adminMode:room?.adminMode||'ADMIN_PARTICIPATES',currency:room?.currency||'BYN',budgetMin:room?.budgetMin??'',budgetMax:room?.budgetMax??'',draw:localInput(room?.registrationEndsAt||Date.now()+7*86400000),gift:localInput(room?.deliveryAt||Date.now()+14*86400000),deliveryPlace:room?.deliveryPlace||''}));
+  const set=(k,value)=>{setV({...v,[k]:value});setError('');};
+  const field=k=>({value:v[k],onChange:e=>set(k,e.target.value)});
+  const next=e=>{
+    e.preventDefault();
+    if(step===0&&!v.title.trim()){setError('Введи название комнаты.');return;}
+    if(step===3&&v.budgetMin!==''&&v.budgetMax!==''&&Number(v.budgetMin)>Number(v.budgetMax)){setError('Минимальная сумма должна быть не больше максимальной.');return;}
+    if(step!==4){setStep(step+1);return;}
+    if(new Date(v.gift)<=new Date(v.draw)){setError('Вручение должно быть позже жеребьёвки.');return;}
+    if(!room&&new Date(v.draw)<=new Date()){setError('Выбери будущую дату жеребьёвки.');return;}
+    const {draw,gift,...rest}=v;
+    const max=v.budgetMax===''?(v.budgetMin===''?null:Number(v.budgetMin)):Number(v.budgetMax);
+    const min=v.budgetMin===''?max:Number(v.budgetMin);
+    onSave({...rest,title:v.title.trim(),budgetMin:min,budgetMax:max,registrationEndsAt:new Date(draw).toISOString(),deliveryAt:new Date(gift).toISOString()});
+  };
+  const realStep=step<=1?step:step-1;
+  return <form className="stack wizard" onSubmit={next}>
+    <div className="steps" aria-label={'Шаг '+(realStep+1)+' из 4'}>{[0,1,2,3].map(i=><span key={i} className={i<=realStep?'done':''}/>)}</div>
+    <Heading title={['Что празднуем?','Настройки комнаты','Твоя роль','Бюджет','Даты'][step]}/>
+    {step===0&&<><Field label="Название комнаты" placeholder="Например, Зимний обмен" maxLength={80} required {...field('title')}/><p className="hint">Выбери тему комнаты.</p><Pick grid icon options={themes} value={v.theme} onChange={x=>set('theme',x)}/></>}
+    {step===1&&<><h2>Кто может войти?</h2><Pick options={{PRIVATE:['Приватная','По коду или ссылке'],PUBLIC:['Публичная','Видна во вкладке «Найти»']}} value={v.visibility} onChange={x=>set('visibility',x)}/><h2>Что увидит даритель?</h2><Pick options={{SECRET:['Тайно','Цвет и вишлист'],OPEN:['Нетайно','Также заметка, ПВЗ и контакт']}} value={v.secrecyMode} onChange={x=>set('secrecyMode',x)}/></>}
+    {step===2&&<Pick value={v.adminMode} onChange={x=>set('adminMode',x)} options={Object.fromEntries(Object.entries(roles).map(([k,label],i)=>[k,[label,['Участвуешь и управляешь комнатой','Ведёшь обмен без участия','Участвуешь без доступа к карточкам'][i]]]))}/>}
+    {step===3&&<><Pick grid options={{BYN:['Br','Бел. рубль'],RUB:['₽','Рос. рубль'],USD:['$','Доллар'],EUR:['€','Евро']}} value={v.currency} onChange={x=>set('currency',x)}/><Field label="Сумма" type="number" min="0" step="0.01" placeholder="Например, 100" {...field('budgetMax')}/><Field label="От какой суммы? (необязательно)" type="number" min="0" step="0.01" {...field('budgetMin')}/></>}
+    {step===4&&<><Field label="Жеребьёвка" type="datetime-local" required {...field('draw')}/><Field label="Подарить до" type="datetime-local" required {...field('gift')}/><Field label="Место вручения (необязательно)" placeholder="Например, в офисе" {...field('deliveryPlace')}/><p className="hint">Для жеребьёвки нужно минимум 3 участника.</p></>}
+    {error&&<p className="error" role="alert">{error}</p>}
+    <Button tone={step===4?'pink':'dark'} type="submit" arrow pending={busy} pendingLabel={room?"Сохраняем…":"Создаём комнату…"}>{step===4?(room?'Сохранить':'Создать комнату'):'Дальше'}</Button><Button onClick={()=>step?setStep(step-1):onClose()} disabled={busy}>Назад</Button>
+  </form>;
+}
+function Picker({options,title,busy,onClose,onAccept}){
+  const [choice,setChoice]=useState('');
+  return <div className="stack"><Heading title={title}/>{options.length?<Pick options={Object.fromEntries(options.map(x=>['id:'+x.id,x.title]))} value={choice} onChange={setChoice}/>:<Empty>Подходящих вариантов пока нет.</Empty>}<Button tone="pink" onClick={()=>onAccept(options.find(x=>'id:'+x.id===choice)?.id)} disabled={!choice||busy}>Добавить</Button><Button onClick={onClose}>Назад</Button></div>;
+}
+async function scaleImage(file){
+  const bitmap=await createImageBitmap(file);
+  try {
+    const factor=Math.min(1,1100/Math.max(bitmap.width,bitmap.height));
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(bitmap.width*factor));canvas.height=Math.max(1,Math.round(bitmap.height*factor));
+    canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',0.82));
+    if(!blob)return file;
+    return new File([blob],'wish.webp',{type:blob.type});
+  } finally {bitmap.close();}
+}
+function ItemForm({item,busy,onClose,onSave,onDelete}){
+  const [file,setFile]=useState(null),[preview,setPreview]=useState('');
+  useEffect(()=>{if(!file){setPreview('');return;}const url=URL.createObjectURL(file);setPreview(url);return()=>URL.revokeObjectURL(url);},[file]);
+  const submit=e=>{
+    e.preventDefault();
+    const values=new FormData(e.currentTarget);
+    const title=values.get('title').trim(),url=webUrl(values.get('url').trim()),sku=values.get('sku').trim();
+    if(!title||(!url&&values.get('url').trim()))return;
+    onSave({type:url?'LINK':sku?'SKU':item?.imageId?'IMAGE':'TEXT',title,body:values.get('body').trim()||null,url:url||null,sku:sku||null,imageId:item?.imageId||null,sortOrder:item?.sortOrder??0},file);
+  };
+  return <form className="stack" onSubmit={submit}><button type="button" className="circle modal-close" aria-label="Закрыть" onClick={onClose}><Icon name="close" size={19}/></button><Heading title={item?'Изменить желание':'Новое желание'}/><Field label="Название" name="title" placeholder="Например, любимая книга" required maxLength={100} defaultValue={item?.title}/><Field label="Ссылка на покупку" name="url" placeholder="https://" type="url" defaultValue={item?.url}/><Field label="Артикул" name="sku" defaultValue={item?.sku}/><Field label="Детали" name="body" maxLength={300} defaultValue={item?.body}/><label className="button light file-select"><Icon name="plus" size={20}/><span>{file?'Заменить фото':'Прикрепить фото'}</span><input type="file" accept="image/*" onChange={e=>setFile(e.target.files[0]||null)}/></label>{(preview||item?.imageUrl)&&<img className="item-preview" src={preview||imageUrl(item.imageUrl)} alt="Фото желания"/>}<Button tone="pink" type="submit" pending={busy} pendingLabel="Сохраняем…">Сохранить</Button><Button onClick={onClose}>Отмена</Button>{item&&<Button tone="quiet" onClick={onDelete}>Удалить желание</Button>}</form>;
+}
+createRoot(document.getElementById('root')).render(<App/>);
