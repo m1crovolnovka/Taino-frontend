@@ -12,11 +12,39 @@ const api = demoMode ? demo : live;
 const themes = {newyear:['❄️','Новый год'],autumn:['🍂','Осень'],birthday:['🎂','День рождения'],casual:['🎁','Без повода']};
 const phases = {REGISTRATION:'До жеребьёвки',DRAW_DONE:'Жеребьёвка прошла',DELIVERY:'Дарим подарки',FINISHED:'Обмен завершён'};
 const roles = {ADMIN_PARTICIPATES:'Организатор в жеребьёвке',ADMIN_NOT_PARTICIPATES:'Только организатор',ADMIN_AS_USER:'В жеребьёвке без админ-панели'};
+const COLOR_MAP = {
+  'ny-pine':['Хвоя','#1B6B4A'],'ny-spark':['Искра','#F0C44A'],'ny-berry':['Клюква','#C6284A'],'ny-frost':['Иней','#6EB4D8'],
+  'ny-cocoa':['Какао','#7A4A32'],'ny-midnight':['Полночь','#1A2744'],'ny-dawn':['Заря','#F4A3B5'],'ny-north':['Север','#3F7F9A'],
+  'ny-snow':['Снег','#E8EEF3'],'ny-plum':['Слива','#6B2D6E'],
+  'au-pumpkin':['Тыква','#E86A1F'],'au-moss':['Мох','#4A6B2E'],'au-rowan':['Рябина','#C23A2E'],'au-honey':['Мёд','#E2B84A'],
+  'au-grape':['Виноград','#6A3050'],'au-sand':['Песок','#E8C98A'],'au-olive':['Олива','#3E4A38'],'au-fog':['Туман','#C8C0B4'],
+  'au-chestnut':['Каштан','#6B3E32'],'au-smoke':['Дым','#8D847C'],
+  'bd-lemon':['Лимон','#F5D03A'],'bd-sky':['Небо','#4AA8E8'],'bd-coral':['Коралл','#FF6F61'],'bd-mint':['Мята','#2EBF7A'],
+  'bd-fuchsia':['Фуксия','#D81B60'],'bd-ink':['Чернила','#2C2C54'],'bd-peach':['Персик','#FFB07A'],'bd-lime':['Лайм','#A8C92A'],
+  'bd-sugar':['Сахар','#FF6FA8'],'bd-lilac':['Сирень','#9B6BC9'],
+  'cs-leaf':['Лист','#4F8F4A'],'cs-berry':['Ягода','#E04B78'],'cs-sky':['Небо','#5A9FCB'],'cs-sand':['Песок','#E2B86A'],
+  'cs-ink':['Чернила','#2F2430'],'cs-mint':['Мята','#6DB89A'],'cs-peach':['Персик','#E89A6E'],'cs-lilac':['Сирень','#9A78C4'],
+  'cs-cream':['Крем','#F3E6D8'],'cs-fog':['Туман','#B0AAA4'],
+  mint:['Мята','#2EBF7A'],pink:['Розовый','#FF6FA8'],lilac:['Сирень','#9B6BC9'],yellow:['Солнечный','#F5D03A'],blue:['Небесный','#4AA8E8'],
+};
 const shade = code => {
-  const c = (code || '').toLowerCase();
-  const choices = [['mint|green|sage','Мятный','#73dcc0'],['pink|rose|berry|sugar','Розовый','#f47dba'],['yellow|gold|lemon','Солнечный','#edc969'],['blue|sky|ice','Небесный','#81b7f0'],['orange|peach','Персиковый','#edab91'],['lilac|lavender|purple|violet','Лавандовый','#b58af4']];
-  const option = choices.find(([re])=>new RegExp(re).test(c));
-  return option ? {name:option[1],hex:option[2]} : {name:code || 'Секретный цвет',hex:/^#[0-9a-f]{6}$/i.test(c)?c:'#b58af4'};
+  const raw = String(code || '');
+  const c = raw.toLowerCase();
+  const exact = COLOR_MAP[c] || COLOR_MAP[c.split('-').slice(0, 2).join('-')];
+  if (exact) return {name:exact[0],hex:exact[1]};
+  const choices = [
+    ['pine|leaf|moss|olive|mint|green|sage|lime','Зелёный','#2EBF7A'],
+    ['berry|rowan|coral|fuchsia|sugar|pink|rose','Ягодный','#E04B78'],
+    ['spark|honey|lemon|yellow|gold|sand','Солнечный','#F0C44A'],
+    ['frost|sky|north|blue|ice','Небесный','#4AA8E8'],
+    ['pumpkin|peach|orange|dawn','Персиковый','#FFB07A'],
+    ['cocoa|chestnut|smoke|fog|cream','Тёплый','#7A4A32'],
+    ['midnight|ink','Тёмный','#1A2744'],
+    ['plum|grape|lilac|lavender|purple|violet','Сиреневый','#9B6BC9'],
+    ['snow','Снежный','#E8EEF3'],
+  ];
+  const option = choices.find(([re]) => new RegExp(re).test(c));
+  return option ? {name:option[1],hex:option[2]} : {name:raw || 'Секретный цвет', hex:/^#[0-9a-f]{6}$/i.test(c)?c:'#4AA8E8'};
 };
 const plural = (n, one, few, many) => n+' '+((n%100>=11&&n%100<=14)?many:n%10===1?one:[2,3,4].includes(n%10)?few:many);
 const count = n => plural(n??0,'участник','участника','участников');
@@ -60,7 +88,7 @@ function Art({kind='cards',color,compact=false}){
   return <div className={'art art-'+kind+(compact?' compact':'')} aria-hidden="true">
     <img className="spark left-spark" src={asset('spark.png')} alt="" />
     <img className="spark right-spark" src={asset('spark.png')} alt="" />
-    {kind==='reveal'?<><img className="card-fan" src={asset('cards.png')} alt=""/>{['Мятный','Лавандовый'].includes(color?.name)?<img className="color-asset" src={asset(color.name==='Мятный'?'mint.png':'lavender.png')} alt=""/>:<span className="color-card" style={{'--card':color?.hex}}>✦</span>}</>:<img className="art-main" src={asset(kind+'.png')} alt="" />}
+    {kind==='reveal'?<><img className="card-fan" src={asset('cards.png')} alt=""/><span className="color-card" style={{'--card':color?.hex||'#4AA8E8'}}>✦</span></>:<img className="art-main" src={asset(kind+'.png')} alt="" />}
     {['cards','reveal','draw','rabbit','envelope','gift','search-key','search-public'].includes(kind)&&<img className="cloud-bed" src={asset('clouds.png')} alt=""/>}
   </div>;
 }
@@ -203,7 +231,16 @@ function App(){
   },[boot,user,page.name,dialog]);
   const show=(type,extra={})=>setDialog({type,...extra});
   const confirm=(title,caption,label,run)=>show('confirm',{title,caption,label,run});
-  const copyText=async (value,message)=>{if(!value)throw new Error('Ссылка недоступна.');try{await navigator.clipboard.writeText(value);notify(message);}catch{show('copyValue',{value});}};
+  const copyText=async (value,message)=>{if(!value)throw new Error('Нечего копировать.');try{await navigator.clipboard.writeText(value);notify(message);}catch{show('copyValue',{value});}};
+  const inviteLinkOf=r=>r?.inviteLink||(r?.code?`${botUrl}?startapp=room_${r.code}`:'');
+  const shareInviteToTelegram=r=>{
+    const link=inviteLinkOf(r);
+    if(!link)throw new Error('Ссылка приглашения недоступна.');
+    const text=`Приглашаю в комнату «${r.title}» в ТАЙНО. Код: ${r.code}`;
+    const share=`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`;
+    if(typeof telegram?.openTelegramLink==='function')telegram.openTelegramLink(share);
+    else window.open(share,'_blank','noopener,noreferrer');
+  };
   const roomPage=id=>go({name:'room',id},{cloud:['home','rooms'].includes(page.name)?'up':false});
   const openProfile=()=>go({name:'profile'});
   const shareRoom=r=>show('invite',{room:r});
@@ -252,7 +289,8 @@ function App(){
           {!ended&&<p className="hint">{before?'Жеребьёвка':'Подарить до'} {prettyDate(before?r.registrationEndsAt:r.deliveryAt)}{!before&&r.deliveryPlace?' · '+r.deliveryPlace:''}</p>}
           {a?.available&&<button className="recipient-panel" onClick={()=>show('reveal',{assignment:a,room:r})}><span className="mini-color" style={{'--card':shade(a.colorCode).hex}}>✦</span><span><b>Вишлист получателя</b><small>{shade(a.colorCode).name} · {phases[r.phase]}</small></span><Icon name="right"/></button>}
           {before&&<div className="participants"><div className="group-head"><h2>Участники · {r.memberCount}</h2>{r.hasAdminTab&&<button type="button" role="switch" aria-checked={adminMode} onClick={()=>setAdminMode(!adminMode)} className={'switch '+(adminMode?'on':'')}>Админ <i/></button>}</div>
-          <div className="deck">{Array.from({length:Math.min(r.memberCount,5)},(_,i)=><span className="mini-color" key={i} style={{'--card':['#b68ff2','#f792be','#f6d37e','#9cc9f7','#82deca'][i]}}>✦</span>)}<button className="mini-color neutral" onClick={()=>shareRoom(r)} aria-label="Пригласить"><Icon name="plus"/></button></div></div>}
+          <div className="deck sealed" aria-label="Участники">{Array.from({length:Math.min(r.memberCount,5)},(_,i)=><span className="mini-color sealed-seat" key={i} aria-hidden="true">?</span>)}<button className="mini-color neutral" onClick={()=>shareRoom(r)} aria-label="Пригласить"><Icon name="plus"/></button></div>
+          <p className="hint">Цвета скрыты до жеребьёвки — у каждого участника свой уникальный цвет.</p></div>}
           {!before&&r.hasAdminTab&&<div className="group-head"><h2>Панель комнаты</h2><button type="button" role="switch" aria-checked={adminMode} onClick={()=>setAdminMode(!adminMode)} className={'switch '+(adminMode?'on':'')}>Админ <i/></button></div>}
           <div className="stack">{r.participates&&<Button icon="gift" arrow onClick={()=>openUserWish(r.id)}>Мой вишлист</Button>}
           {before&&<Button icon="link" onClick={()=>shareRoom(r)}>Пригласить друзей</Button>}
@@ -310,7 +348,7 @@ function App(){
         </div>
         <div className="welcome-feature glass">
           <img src={asset('welcome-cards.png')} alt=""/>
-          <div><b>Цвет вместо имени</b><p>Участники видят друг друга по цветным картам.</p></div>
+          <div><b>Цвет вместо имени</b><p>После жеребьёвки открывается только цвет твоего получателя — без имени.</p></div>
         </div>
         <div className="stack welcome-actions">
           <Button tone="dark" arrow onClick={()=>{finishWelcome();show('wizard');}}>Создать комнату</Button>
@@ -319,7 +357,7 @@ function App(){
         <img className="welcome-clouds" src={asset('clouds.png')} alt=""/>
       </div>;
       case 'created':
-      case 'invite':return <><Heading title={d.type==='created'?'Комната создана!':'Пригласи друзей'} caption={d.room.title} center/><div className="glass invite-code"><strong>{d.room.code}</strong><button className="icon-button" aria-label={d.room.inviteLink?"Скопировать ссылку приглашения":"Скопировать код"} onClick={()=>act(()=>copyText(d.room.inviteLink||d.room.code,d.room.inviteLink?"Ссылка скопирована":"Код скопирован"),{reloadData:false})}><Icon name="copy"/></button></div><Art kind="rabbit" compact/><div className="stack">{d.type==='created'?<><Button tone="pink" arrow onClick={()=>go({name:'room',id:d.room.id},{cloud:true})}>В комнату</Button>{d.room.participates&&<Button onClick={()=>openUserWish(d.room.id)}>Заполнить вишлист</Button>}</>:<Button onClick={close}>Готово</Button>}</div></>;
+      case 'invite':return <><Heading title={d.type==='created'?'Комната создана!':'Пригласи друзей'} caption={d.room.title} center/><div className="glass invite-code"><strong>{d.room.code}</strong></div><Art kind="rabbit" compact/><div className="stack"><Button tone="dark" icon="chat" onClick={()=>act(()=>shareInviteToTelegram(d.room),{reloadData:false})}>Переслать в Telegram</Button><Button icon="copy" onClick={()=>act(()=>copyText(d.room.code,'Код скопирован'),{reloadData:false})}>Скопировать код</Button>{d.type==='created'?<><Button tone="pink" arrow onClick={()=>go({name:'room',id:d.room.id},{cloud:true})}>В комнату</Button>{d.room.participates&&<Button onClick={()=>openUserWish(d.room.id)}>Заполнить вишлист</Button>}</>:<Button onClick={close}>Готово</Button>}</div></>;
       case 'join':return <form className="stack" onSubmit={e=>{e.preventDefault();join({roomId:d.room.id},formValue(e).get('name'));}}><Heading title={d.room.title} caption={count(d.room.memberCount)+' · '+budget(d.room)}/><Field label="Как тебя называть?" name="name" placeholder="Можно оставить пустым" maxLength={50}/><Button tone="pink" type="submit" pending={busy} pendingLabel="Входим…">Войти в комнату</Button><Button onClick={close}>Назад</Button></form>;
       case 'confirm':return <div className="stack"><Heading title={d.title} caption={d.caption}/><Button tone="pink" pending={busy} onClick={()=>act(async()=>{await d.run();setDialog(current=>current===d?null:current);})}>{d.label}</Button><Button disabled={busy} onClick={close}>Отмена</Button></div>;
       case 'drawing':return <><Heading center title="Жеребьёвка началась!" caption="Шляпа перемешивает цвета…"/><Art kind="draw"/><div className="draw-progress"><span/></div></>;

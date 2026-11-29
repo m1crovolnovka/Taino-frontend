@@ -22,11 +22,33 @@ const list = id => db.lists.find(x=>x.id===id) || fail('Список недос�
 const view = l => ({...l,itemCount:l.items.length,webShareUrl:location.origin+'/shared/'+l.shareToken+'?demo=1'});
 const who = (id,member) => member ? id+'/'+member : id;
 const items = (id,inRoom,member) => inRoom ? (db.wishes[who(id,member)] ||= []) : list(id).items;
-const people = id => db.people[id] ||= Array.from({length:room(id).memberCount},(_,i)=>({memberId:i?'person-'+i:'me',displayName:['Фита','Аня','Дима','Катя','Саша'][i]||'Участник '+(i+1),username:['liifert','anya','dima','katya','sasha'][i],role:i?'MEMBER':room(id).myRole,colorCode:['mint','pink','lilac','yellow','blue'][i%5],participates:i?true:room(id).participates,status:'ACTIVE'}));
+const themePalette = {
+  newyear:['ny-pine','ny-spark','ny-berry','ny-frost','ny-cocoa','ny-midnight','ny-dawn','ny-north','ny-snow','ny-plum'],
+  autumn:['au-pumpkin','au-moss','au-rowan','au-honey','au-grape','au-sand','au-olive','au-fog','au-chestnut','au-smoke'],
+  birthday:['bd-lemon','bd-sky','bd-coral','bd-mint','bd-fuchsia','bd-ink','bd-peach','bd-lime','bd-sugar','bd-lilac'],
+  casual:['cs-leaf','cs-berry','cs-sky','cs-sand','cs-ink','cs-mint','cs-peach','cs-lilac','cs-cream','cs-fog'],
+};
+const pickDemoColors = (theme, count) => {
+  const palette = [...(themePalette[theme] || themePalette.newyear)];
+  // shuffle so first seat is not always the same hue
+  for (let i = palette.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [palette[i], palette[j]] = [palette[j], palette[i]];
+  }
+  return Array.from({length:count}, (_, i) => palette[i % palette.length]);
+};
+const people = id => {
+  if (db.people[id]) return db.people[id];
+  const r = room(id);
+  const colors = pickDemoColors(r.theme, r.memberCount);
+  return db.people[id] = Array.from({length:r.memberCount},(_,i)=>({memberId:i?'person-'+i:'me',displayName:['Фита','Аня','Дима','Катя','Саша'][i]||'Участник '+(i+1),username:['liifert','anya','dima','katya','sasha'][i],role:i?'MEMBER':r.myRole,colorCode:colors[i],participates:i?true:r.participates,status:'ACTIVE'}));
+};
 const assignment = id => {
   const r=room(id);
   if(r.phase==='REGISTRATION' || !r.participates) return {available:false};
-  return db.assignments[id] ||= {...r,available:true,colorCode:id==='winter'?'mint':'lilac',note:r.secrecyMode==='OPEN'?'Люблю тёплые оттенки.':null,wishlist:[{...wish('Плёночный фотоаппарат','📷'),claimable:true},{...wish('Книга в жанре фэнтези','📖'),claimable:true},{...wish('Ароматическая свеча','🕯️'),claimable:true,claimedByOther:true}]};
+  const others = people(id).filter(x=>x.memberId!=='me'&&x.participates);
+  const colorCode = others[0]?.colorCode || pickDemoColors(r.theme,1)[0];
+  return db.assignments[id] ||= {...r,available:true,colorCode,note:r.secrecyMode==='OPEN'?'Люблю тёплые оттенки.':null,wishlist:[{...wish('Плёночный фотоаппарат','📷'),claimable:true},{...wish('Книга в жанре фэнтези','📖'),claimable:true},{...wish('Ароматическая свеча','🕯️'),claimable:true,claimedByOther:true}]};
 };
 function mode(r) {
   return {...r,participates:r.adminMode!=='ADMIN_NOT_PARTICIPATES',hasAdminTab:r.adminMode!=='ADMIN_AS_USER'};
