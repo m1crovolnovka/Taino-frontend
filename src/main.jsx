@@ -586,15 +586,20 @@ function Picker({options,title,busy,onClose,onAccept}){
   return <div className="stack"><Heading title={title}/>{options.length?<Pick options={Object.fromEntries(options.map(x=>['id:'+x.id,x.title]))} value={choice} onChange={setChoice}/>:<Empty>Подходящих вариантов пока нет.</Empty>}<Button tone="pink" onClick={()=>onAccept(options.find(x=>'id:'+x.id===choice)?.id)} disabled={!choice||busy}>Добавить</Button><Button onClick={onClose}>Назад</Button></div>;
 }
 async function scaleImage(file){
-  const bitmap=await createImageBitmap(file);
+  // Backend ImageIO has no WebP decoder — always upload JPEG.
+  if(file?.type==='image/jpeg' && file.size<=280_000) return file;
+  const bitmap=await createImageBitmap(file).catch(()=>null);
+  if(!bitmap) return file;
   try {
     const factor=Math.min(1,1100/Math.max(bitmap.width,bitmap.height));
     const canvas=document.createElement('canvas');
-    canvas.width=Math.max(1,Math.round(bitmap.width*factor));canvas.height=Math.max(1,Math.round(bitmap.height*factor));
+    canvas.width=Math.max(1,Math.round(bitmap.width*factor));
+    canvas.height=Math.max(1,Math.round(bitmap.height*factor));
     canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
-    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',0.82));
-    if(!blob)return file;
-    return new File([blob],'wish.webp',{type:blob.type});
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.82));
+    if(!blob) return file;
+    if(blob.size>=file.size && file.type==='image/jpeg') return file;
+    return new File([blob],'wish.jpg',{type:'image/jpeg',lastModified:Date.now()});
   } finally {bitmap.close();}
 }
 function ItemForm({item,busy,onClose,onSave,onDelete}){
